@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 interface UploadResult {
   imported: number;
   skipped: number;
+  invalidRows: number;
   accountId: string;
 }
 
@@ -93,6 +94,9 @@ export default function UploadPage() {
               <div>
                 <p className="font-medium">Upload successful</p>
                 <p>{result.imported} transactions imported, {result.skipped} duplicates skipped.</p>
+                {result.invalidRows > 0 && (
+                  <p>{result.invalidRows} rows ignored because their dates could not be read.</p>
+                )}
               </div>
             </div>
           )}

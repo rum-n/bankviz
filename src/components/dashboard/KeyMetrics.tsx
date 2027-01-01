@@ -1,18 +1,21 @@
 import { Card, CardContent } from "@/components/ui/card";
+import { formatMonth } from "@/lib/format";
+import type { MonthOverMonth } from "@/lib/month-over-month";
 import { CalendarDays, CalendarRange, PiggyBank, TrendingDown, TrendingUp } from "lucide-react";
 
 interface Props {
   avgDailySpend: number;
   avgWeeklySpend: number;
   savingsRate: number;
-  momExpenseChange: number | null;
+  mom: MonthOverMonth | null;
 }
 
 function fmt(n: number) {
   return new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
 }
 
-export default function KeyMetrics({ avgDailySpend, avgWeeklySpend, savingsRate, momExpenseChange }: Props) {
+export default function KeyMetrics({ avgDailySpend, avgWeeklySpend, savingsRate, mom }: Props) {
+  const momExpenseChange = mom?.expenseChange ?? null;
   const savingsPositive = savingsRate >= 0;
   // For expenses, a decrease (negative change) is the good outcome
   const expenseUp = momExpenseChange !== null && momExpenseChange > 0;
@@ -40,7 +43,7 @@ export default function KeyMetrics({ avgDailySpend, avgWeeklySpend, savingsRate,
       bg: savingsPositive ? "bg-emerald-500/10 dark:bg-emerald-500/15" : "bg-rose-500/10 dark:bg-rose-500/15",
     },
     {
-      label: "Expenses vs Last Month",
+      label: mom ? `Expenses ${formatMonth(mom.current)} vs ${formatMonth(mom.previous)}` : "Expenses Month over Month",
       value: momExpenseChange === null ? "—" : `${expenseUp ? "+" : ""}${momExpenseChange.toFixed(1)}%`,
       icon: expenseUp ? TrendingUp : TrendingDown,
       // rising expenses = bad (rose), falling expenses = good (emerald)

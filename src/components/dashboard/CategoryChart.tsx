@@ -4,15 +4,11 @@ import { useState } from "react";
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { formatMonth } from "@/lib/format";
 
 const COLORS = ["#818cf8","#34d399","#fb923c","#fb7185","#38bdf8","#a78bfa","#facc15","#4ade80","#f472b6","#22d3ee"];
 
 interface CategoryData { name: string; value: number; }
-
-function formatMonth(m: string) {
-  const [year, month] = m.split("-");
-  return new Date(Number(year), Number(month) - 1).toLocaleString("en-GB", { month: "short", year: "numeric" });
-}
 
 interface Props {
   data: CategoryData[];

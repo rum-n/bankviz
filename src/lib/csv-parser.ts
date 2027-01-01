@@ -23,6 +23,8 @@ export interface ParsedCSV {
   label: string;
   currency: string;
   transactions: ParsedTransaction[];
+  /** Rows left out because a date could not be read */
+  invalidRows: number;
 }
 
 function parseEuropeanFloat(val: string): number | null {
@@ -52,25 +54,37 @@ function extractCountry(merchant: string): { country: string; name: string } {
   return { country: "", name: merchant.trim() };
 }
 
-const CATEGORY_RULES: { match: RegExp; category: string }[] = [
-  { match: /КОМУНАЛНИ|ВИВАКОМ|VIVACOM|ТЕЛЕКОМУНИКАЦИЯ|ЕЛЕКТРО|ВИК|ВОДА|ТЕЦ|ТОПЛОФ|GAS|UTILITY/i, category: "Utilities" },
-  { match: /ЗАЕМ|КРЕДИТ|LOAN|MORTGAGE/i, category: "Loan" },
-  { match: /ТЕГЛЕНЕ|ATM|CASH/i, category: "Cash" },
-  { match: /REVOLUT|P2P/i, category: "Transfers" },
-  { match: /APPLE|NETFLIX|SPOTIFY|YOUTUBE|GOOGLE|MICROSOFT|ADOBE|AMAZON|SUBSCRIPTION/i, category: "Subscriptions" },
-  { match: /PETROL|FUEL|БЕНЗИН|SHELL|OMV|BP |REPSOL|ГАЗ/i, category: "Fuel" },
-  { match: /TRANSIT|METRO|BUS|ТАКСИ|TAXI|UBER|BOLT|TRAIN|RAILWAY|MOSKO/i, category: "Transport" },
-  { match: /SUPERMARKET|KAUFLAND|LIDL|BILLA|FANTASTICO|SPAR|CARREFOUR|MARKET|МАГАЗИН|ХРАНИТ/i, category: "Groceries" },
-  { match: /RESTAURANT|CAFE|COFFEE|BAR|FOOD|PIZZA|БИСТРО|РЕСТОРАН|GOZBA|BUREK|BISTRO|PAVILLON/i, category: "Dining" },
-  { match: /PHARMACY|АПТЕКА|DOCTOR|HOSPITAL|MEDICAL/i, category: "Health" },
-  { match: /INSURANCE|ЗАСТРАХОВ|ГЕНЕРАЛИ|ALLIANZ|DZI/i, category: "Insurance" },
-  { match: /ТАКСА|FEE|CHARGE/i, category: "Bank Fees" },
-  { match: /HOTEL|AIRBNB|BOOKING\.COM|HOSTEL/i, category: "Accommodation" },
-  { match: /TRAVEL|FLIGHT|AIRLINE|RYANAIR|WIZZAIR|EASYJET/i, category: "Travel" },
-  { match: /TRANSFER|ПРЕВОД/i, category: "Transfers" },
+// Matches whole words only. \b is ASCII-only in JS, so it can't be used for Cyrillic.
+// Use this for short keywords that occur inside unrelated words (ВИК in ВИКТОР, BAR in BARBER).
+function words(pattern: string): string {
+  return `(?<!\\p{L})(?:${pattern})(?!\\p{L})`;
+}
+
+function rule(category: string, ...patterns: string[]) {
+  return { category, match: new RegExp(patterns.join("|"), "iu") };
+}
+
+// First match wins
+const CATEGORY_RULES = [
+  rule("Utilities", "КОМУНАЛНИ|ВИВАКОМ|VIVACOM|ТЕЛЕКОМУНИКАЦИЯ|ЕЛЕКТРО|ТОПЛОФ|UTILITY", words("ВИК|ВОДА|ТЕЦ|GAS")),
+  // "Кредитен превод" is a credit transfer, not a loan
+  rule("Loan", "ЗАЕМ|КРЕДИТ(?!(?:ЕН|НИ)\\s+ПРЕВОД)|MORTGAGE", words("LOANS?")),
+  rule("Cash", "ТЕГЛЕНЕ", words("ATM|CASH")),
+  rule("Transfers", "REVOLUT|P2P"),
+  rule("Subscriptions", "APPLE|NETFLIX|SPOTIFY|YOUTUBE|GOOGLE|MICROSOFT|ADOBE|AMAZON|SUBSCRIPTION"),
+  rule("Fuel", "PETROL|FUEL|БЕНЗИН|REPSOL", words("SHELL|OMV|BP|ГАЗ")),
+  rule("Transport", "TRANSIT|ТАКСИ|TAXI|RAILWAY|MOSKO|AUTOBUS", words("METRO|BUS|UBER|BOLT|TRAINS?|TRAINLINE")),
+  rule("Groceries", "KAUFLAND|LIDL|BILLA|FANTASTICO|CARREFOUR|MARKET(?!ING)|МАГАЗИН|ХРАНИТ", words("SPAR")),
+  rule("Dining", "RESTAURANT|CAFE|COFFEE|FOOD|PIZZA|БИСТРО|РЕСТОРАН|GOZBA|BUREK|BISTRO|PAVILLON", words("BAR")),
+  rule("Health", "PHARMACY|АПТЕКА|DOCTOR|HOSPITAL|MEDICAL"),
+  rule("Insurance", "INSURANCE|ЗАСТРАХОВ|ГЕНЕРАЛИ|ALLIANZ", words("DZI")),
+  rule("Bank Fees", "ТАКСА", words("FEES?|CHARGES?")),
+  rule("Accommodation", "HOTEL|AIRBNB|BOOKING\\.COM|HOSTEL"),
+  rule("Travel", "TRAVEL|FLIGHT|AIRLINE|RYANAIR|WIZZAIR|EASYJET"),
+  rule("Transfers", "TRANSFER|ПРЕВОД"),
 ];
 
-function categorize(description: string, merchant: string, type: string, holderName: string): string {
+export function categorize(description: string, merchant: string, type: string, holderName: string): string {
   // Own-name merchant = transfer to own account, not an expense
   if (holderName && merchant.toUpperCase() === holderName.toUpperCase()) {
     return "Internal Transfer";
@@ -114,6 +128,8 @@ export function parseCSV(csvText: string): ParsedCSV {
   // Row at index 13 (0-based) is the column header row
   // Transactions start at index 14
   const transactions: ParsedTransaction[] = [];
+  const seenHashes = new Map<string, number>();
+  let invalidRows = 0;
 
   for (const row of rows.slice(14)) {
     if (!row[0] || row[0].trim() === "") continue;
@@ -135,22 +151,26 @@ export function parseCSV(csvText: string): ParsedCSV {
     const debit = parseEuropeanFloat(debitStr);
     const credit = parseEuropeanFloat(creditStr);
 
-    let accountingDate: Date;
-    let valueDate: Date;
-    let transactionDate: Date;
+    const accountingDate = parseDate(accountingDateStr);
+    const valueDate = parseDate(valueDateStr);
+    const transactionDate = parseDate(dateStr || accountingDateStr);
 
-    try {
-      accountingDate = parseDate(accountingDateStr);
-      valueDate = parseDate(valueDateStr);
-      transactionDate = parseDate(dateStr || accountingDateStr);
-    } catch {
+    if ([accountingDate, valueDate, transactionDate].some((d) => isNaN(d.getTime()))) {
+      invalidRows++;
       continue;
     }
 
     const category = categorize(description, merchant, transactionType, holderName);
 
     const hashSource = `${accountingDateStr}|${rawDescription}|${debitStr}|${creditStr}|${iban}`;
-    const importHash = crypto.createHash("sha256").update(hashSource).digest("hex");
+    // Identical rows in one file are separate purchases, so repeats get a numbered hash.
+    // The first keeps the plain hash, which is what already-imported rows have.
+    const occurrence = seenHashes.get(hashSource) ?? 0;
+    seenHashes.set(hashSource, occurrence + 1);
+    const importHash = crypto
+      .createHash("sha256")
+      .update(occurrence === 0 ? hashSource : `${hashSource}|#${occurrence}`)
+      .digest("hex");
 
     transactions.push({
       accountingDate,
@@ -172,5 +192,5 @@ export function parseCSV(csvText: string): ParsedCSV {
 
   const label = `${iban.slice(0, 4)}...${iban.slice(-4)} ${currency}`;
 
-  return { iban, label, currency, transactions };
+  return { iban, label, currency, transactions, invalidRows };
 }

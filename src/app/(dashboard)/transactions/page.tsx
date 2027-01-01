@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -34,57 +34,80 @@ interface Account {
   iban: string;
 }
 
+interface Result {
+  key: string;
+  transactions: Transaction[];
+  total: number;
+  failed: boolean;
+}
+
 export default function TransactionsPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [selectedAccount, setSelectedAccount] = useState("all");
+  const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
+  const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [category, setCategory] = useState("all");
   const [page, setPage] = useState(1);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [reloads, setReloads] = useState(0);
+  const [result, setResult] = useState<Result | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const pageSize = 50;
 
   useEffect(() => {
-    fetch("/api/accounts").then((r) => r.ok ? r.json() : []).then((d) => Array.isArray(d) && setAccounts(d));
+    fetch("/api/accounts").then((r) => r.ok ? r.json() : []).then((d) => Array.isArray(d) && setAccounts(d)).catch(() => {});
   }, []);
 
-  const fetchTransactions = useCallback(() => {
-    setLoading(true);
-    const params = new URLSearchParams({
-      page: String(page),
-      pageSize: String(pageSize),
-    });
-    if (selectedAccount !== "all") params.set("accountId", selectedAccount);
-    if (search) params.set("search", search);
-    if (category !== "all") params.set("category", category);
+  const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  if (selectedAccount !== "all") params.set("accountId", selectedAccount);
+  if (search) params.set("search", search);
+  if (category !== "all") params.set("category", category);
+  const query = params.toString();
 
-    fetch(`/api/transactions?${params}`)
-      .then((r) => r.ok ? r.json() : { transactions: [], total: 0 })
-      .then((data) => {
-        setTransactions(data.transactions ?? []);
-        setTotal(data.total ?? 0);
-        setLoading(false);
-      });
-  }, [page, selectedAccount, search, category]);
+  const requestKey = `${query}:${reloads}`;
+  const loading = result?.key !== requestKey;
+  const failed = !loading && result.failed;
+  const transactions = result?.transactions ?? [];
+  const total = result?.total ?? 0;
 
   useEffect(() => {
-    fetchTransactions();
-  }, [fetchTransactions]);
+    const controller = new AbortController();
+    fetch(`/api/transactions?${query}`, { signal: controller.signal })
+      .then((r) => r.ok ? r.json() : null)
+      .catch(() => null)
+      .then((data) => {
+        // A newer request has replaced this one
+        if (controller.signal.aborted) return;
+        setResult({
+          key: requestKey,
+          transactions: data?.transactions ?? [],
+          total: data?.total ?? 0,
+          failed: !data,
+        });
+      });
+    return () => controller.abort();
+  }, [query, requestKey]);
 
-  // Reset page when filters change
-  useEffect(() => { setPage(1); }, [selectedAccount, search, category]);
+  function handleSearchChange(value: string) {
+    setSearchInput(value);
+    clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => {
+      setSearch(value);
+      setPage(1);
+    }, 300);
+  }
 
   async function handleCategoryChange(id: string, newCategory: string) {
-    await fetch("/api/transactions", {
+    const ok = await fetch("/api/transactions", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, category: newCategory }),
-    });
+    }).then((r) => r.ok, () => false);
+    setSaveFailed(!ok);
     setEditingId(null);
-    fetchTransactions();
+    if (ok) setReloads((n) => n + 1);
   }
 
   const totalPages = Math.ceil(total / pageSize);
@@ -93,17 +116,17 @@ export default function TransactionsPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <h1 className="text-2xl font-semibold">Transactions</h1>
-        <AccountSwitcher accounts={accounts} value={selectedAccount} onChange={(v) => setSelectedAccount(v ?? "all")} />
+        <AccountSwitcher accounts={accounts} value={selectedAccount} onChange={(v) => { setSelectedAccount(v ?? "all"); setPage(1); }} />
       </div>
 
       <div className="flex flex-wrap gap-3">
         <Input
           placeholder="Search description or merchant…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          value={searchInput}
+          onChange={(e) => handleSearchChange(e.target.value)}
           className="max-w-xs"
         />
-        <Select value={category} onValueChange={(v) => setCategory(v ?? "all")}>
+        <Select value={category} onValueChange={(v) => { setCategory(v ?? "all"); setPage(1); }}>
           <SelectTrigger className="w-44">
             <SelectValue placeholder="Category" />
           </SelectTrigger>
@@ -114,6 +137,10 @@ export default function TransactionsPage() {
           </SelectContent>
         </Select>
       </div>
+
+      {saveFailed && (
+        <p role="alert" className="text-sm text-destructive">Couldn&apos;t save the category. Please try again.</p>
+      )}
 
       <div className="rounded-lg border overflow-x-auto">
         <Table>
@@ -136,7 +163,9 @@ export default function TransactionsPage() {
             )}
             {!loading && transactions.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} className="text-center py-10 text-muted-foreground">No transactions found.</TableCell>
+                <TableCell colSpan={7} className="text-center py-10 text-muted-foreground">
+                  {failed ? "Couldn\u2019t load transactions. Please refresh the page." : "No transactions found."}
+                </TableCell>
               </TableRow>
             )}
             {transactions.map((tx) => (

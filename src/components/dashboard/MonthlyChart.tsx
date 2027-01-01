@@ -2,13 +2,14 @@
 
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { formatMonth } from "@/lib/format";
 
 interface MonthData { month: string; income: number; expenses: number; }
 
 export default function MonthlyChart({ data }: { data: MonthData[] }) {
   const formatted = data.map((d) => ({
     ...d,
-    month: d.month.slice(0, 7),
+    month: formatMonth(d.month),
     income: Math.round(d.income * 100) / 100,
     expenses: Math.round(d.expenses * 100) / 100,
   }));
@@ -19,7 +20,7 @@ export default function MonthlyChart({ data }: { data: MonthData[] }) {
         <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">Monthly Overview</CardTitle>
       </CardHeader>
       <CardContent>
-        <ResponsiveContainer width="100%" height={260}>
+        <ResponsiveContainer width="100%" height={340}>
           <BarChart data={formatted} margin={{ top: 4, right: 4, left: 0, bottom: 0 }} barGap={3}>
             <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="currentColor" strokeOpacity={0.08} />
             <XAxis
@@ -51,8 +52,8 @@ export default function MonthlyChart({ data }: { data: MonthData[] }) {
               iconSize={7}
               wrapperStyle={{ fontSize: 12, paddingTop: 8, opacity: 0.7 }}
             />
-            <Bar dataKey="income" name="Income" fill="#34d399" radius={[4, 4, 0, 0]} maxBarSize={32} />
-            <Bar dataKey="expenses" name="Expenses" fill="#fb7185" radius={[4, 4, 0, 0]} maxBarSize={32} />
+            <Bar dataKey="income" name="Income" fill="#34d399" radius={[4, 4, 0, 0]} maxBarSize={40} />
+            <Bar dataKey="expenses" name="Expenses" fill="#fb7185" radius={[4, 4, 0, 0]} maxBarSize={40} />
           </BarChart>
         </ResponsiveContainer>
       </CardContent>

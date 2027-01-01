@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { monthOverMonth } from "@/lib/month-over-month";
 
 export async function GET(request: NextRequest) {
   const session = await auth();
@@ -18,6 +19,7 @@ export async function GET(request: NextRequest) {
       orderBy: { accountingDate: "asc" },
       select: {
         accountingDate: true,
+        transactionDate: true,
         debit: true,
         credit: true,
         category: true,
@@ -95,22 +97,14 @@ export async function GET(request: NextRequest) {
     const savingsRate =
       totalCredit > 0 ? Math.round(((totalCredit - totalDebit) / totalCredit) * 1000) / 10 : 0;
 
-    // Month-over-month change (latest full month vs the one before it)
-    let momExpenseChange: number | null = null;
-    let momIncomeChange: number | null = null;
-    if (monthly.length >= 2) {
-      const cur = monthly[monthly.length - 1];
-      const prev = monthly[monthly.length - 2];
-      if (prev.expenses > 0) momExpenseChange = Math.round(((cur.expenses - prev.expenses) / prev.expenses) * 1000) / 10;
-      if (prev.income > 0) momIncomeChange = Math.round(((cur.income - prev.income) / prev.income) * 1000) / 10;
-    }
+    const mom = monthOverMonth(monthly, transactions.map((t) => t.accountingDate));
 
-    // Spending by day of week (Mon..Sun)
+    // Spending by day of week (Mon..Sun), by purchase date: banks post weekend purchases days later
     const weekdayLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     const weekdayTotals = new Array(7).fill(0);
     for (const t of spendingTx) {
       if (!t.debit) continue;
-      const jsDay = t.accountingDate.getUTCDay(); // 0=Sun..6=Sat
+      const jsDay = t.transactionDate.getUTCDay(); // 0=Sun..6=Sat
       const idx = (jsDay + 6) % 7; // shift so Mon=0
       weekdayTotals[idx] += t.debit;
     }
@@ -146,8 +140,7 @@ export async function GET(request: NextRequest) {
       avgDailySpend,
       avgWeeklySpend,
       savingsRate,
-      momExpenseChange,
-      momIncomeChange,
+      mom,
       byWeekday,
       runningBalance,
     });

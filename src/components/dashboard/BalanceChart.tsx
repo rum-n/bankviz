@@ -9,7 +9,7 @@ export default function BalanceChart({ data }: { data: BalancePoint[] }) {
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">Running Balance</CardTitle>
+        <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">Cumulative Balance Change</CardTitle>
       </CardHeader>
       <CardContent>
         <ResponsiveContainer width="100%" height={200}>
@@ -34,7 +34,7 @@ export default function BalanceChart({ data }: { data: BalancePoint[] }) {
               width={52}
             />
             <Tooltip
-              formatter={(v) => [`€${Number(v).toFixed(2)}`, "Balance"]}
+              formatter={(v) => [`€${Number(v).toFixed(2)}`, "Change since first transaction"]}
               labelFormatter={(l) => `${l}`}
               contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: "8px", fontSize: 12 }}
               cursor={{ stroke: "#818cf8", strokeWidth: 1, strokeDasharray: "4 4" }}

@@ -11,6 +11,7 @@ import KeyMetrics from "@/components/dashboard/KeyMetrics";
 import WeekdayChart from "@/components/dashboard/WeekdayChart";
 import AccountSwitcher from "@/components/AccountSwitcher";
 import { Button } from "@/components/ui/button";
+import type { MonthOverMonth } from "@/lib/month-over-month";
 import Link from "next/link";
 import { Upload } from "lucide-react";
 
@@ -26,8 +27,7 @@ interface Stats {
   avgDailySpend: number;
   avgWeeklySpend: number;
   savingsRate: number;
-  momExpenseChange: number | null;
-  momIncomeChange: number | null;
+  mom: MonthOverMonth | null;
   byWeekday: { day: string; value: number }[];
   runningBalance: { date: string; balance: number }[];
 }
@@ -41,22 +41,31 @@ interface Account {
 export default function DashboardPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [selectedAccount, setSelectedAccount] = useState("all");
-  const [stats, setStats] = useState<Stats | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{ key: string; stats: Stats | null } | null>(null);
+
+  const requestKey = `${selectedAccount}:${attempt}`;
+  const loading = result?.key !== requestKey;
+  const stats = result?.stats ?? null;
 
   useEffect(() => {
     fetch("/api/accounts")
       .then((r) => r.ok ? r.json() : [])
-      .then((data) => Array.isArray(data) && setAccounts(data));
+      .then((data) => Array.isArray(data) && setAccounts(data))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
-    setLoading(true);
+    const controller = new AbortController();
     const params = selectedAccount !== "all" ? `?accountId=${selectedAccount}` : "";
-    fetch(`/api/stats${params}`)
+    fetch(`/api/stats${params}`, { signal: controller.signal })
       .then((r) => r.ok ? r.json() : null)
-      .then((data) => { if (data) setStats(data); setLoading(false); });
-  }, [selectedAccount]);
+      .catch(() => null)
+      .then((data) => {
+        if (!controller.signal.aborted) setResult({ key: requestKey, stats: data });
+      });
+    return () => controller.abort();
+  }, [selectedAccount, requestKey]);
 
   const isEmpty = !loading && stats && stats.totalDebit === 0 && stats.totalCredit === 0;
 
@@ -69,6 +78,13 @@ export default function DashboardPage() {
         </div>
         <AccountSwitcher accounts={accounts} value={selectedAccount} onChange={(v) => setSelectedAccount(v ?? "all")} />
       </div>
+
+      {!loading && !stats && (
+        <div role="alert" className="text-center py-20 space-y-4">
+          <p className="text-muted-foreground">Couldn&apos;t load your statistics.</p>
+          <Button variant="outline" onClick={() => setAttempt((a) => a + 1)}>Try again</Button>
+        </div>
+      )}
 
       {isEmpty && (
         <div className="text-center py-20 space-y-4">
@@ -90,18 +106,17 @@ export default function DashboardPage() {
             avgDailySpend={stats.avgDailySpend}
             avgWeeklySpend={stats.avgWeeklySpend}
             savingsRate={stats.savingsRate}
-            momExpenseChange={stats.momExpenseChange}
+            mom={stats.mom}
           />
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <MonthlyChart data={stats.monthly} />
-            <CategoryChart data={stats.byCategory} byMonth={stats.byCategoryByMonth} />
-          </div>
+          <MonthlyChart data={stats.monthly} />
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <BalanceChart data={stats.runningBalance} />
+            <CategoryChart data={stats.byCategory} byMonth={stats.byCategoryByMonth} />
             <WeekdayChart data={stats.byWeekday} />
           </div>
+
+          <BalanceChart data={stats.runningBalance} />
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <TopMerchants data={stats.topMerchants} />

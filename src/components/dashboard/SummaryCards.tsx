@@ -28,7 +28,7 @@ const cards = (credit: number, debit: number, net: number) => [
   },
   {
     label: "Net Cash Flow",
-    value: `${net >= 0 ? "+" : ""}€ ${fmt(Math.abs(net))}`,
+    value: `${net >= 0 ? "+" : "−"}€ ${fmt(Math.abs(net))}`,
     icon: ArrowRightLeft,
     color: net >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400",
     bg: net >= 0 ? "bg-emerald-500/10 dark:bg-emerald-500/15" : "bg-rose-500/10 dark:bg-rose-500/15",

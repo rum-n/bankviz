@@ -1,36 +1,40 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# BankViz
 
-## Getting Started
+A personal dashboard for DSK Bank statements. Upload CSV exports to see income, spending, categories, merchants and trends across accounts.
 
-First, run the development server:
+Built with Next.js, Prisma, PostgreSQL and Recharts.
+
+## Local setup
+
+Requires Node.js 20.9+ and a PostgreSQL database.
 
 ```bash
+npm install
+cp .env.example .env        # then fill in the values
+npx prisma generate
+npx prisma migrate deploy
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000 and sign in with `AUTH_USERNAME` and `AUTH_PASSWORD` from `.env`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Scripts
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Development server |
+| `npm run build` / `npm start` | Production build and server |
+| `npm test` | Unit tests |
+| `npm run lint` | Lint |
+| `npm run recategorize` | Preview re-applying the category rules to existing transactions; add `-- --apply` to save |
 
-## Learn More
+## How imports work
 
-To learn more about Next.js, take a look at the following resources:
+- The account is detected from the IBAN in the file header.
+- Re-uploading a statement, or uploading overlapping ones, skips transactions already imported. Identical purchases on the same day are kept as separate transactions.
+- Categories are assigned on import by the keyword rules in `src/lib/csv-parser.ts`. They can be changed per transaction on the Transactions page.
+- Internal transfers (to an account in your own name) are left out of income and spending.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Deployment
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+`railway.toml` configures Railway: it builds the app, applies migrations on start and checks `/api/health`. Set the variables from `.env.example` in the Railway project.

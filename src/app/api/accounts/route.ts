@@ -13,6 +13,7 @@ export async function GET() {
     });
     return Response.json(accounts);
   } catch (err) {
+    console.error("/api/accounts error:", err);
     return Response.json({ error: "Database error" }, { status: 500 });
   }
 }

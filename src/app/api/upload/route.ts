@@ -22,46 +22,31 @@ export async function POST(request: NextRequest) {
     return Response.json({ error: message }, { status: 422 });
   }
 
-  const account = await prisma.account.upsert({
-    where: { iban: parsed.iban },
-    update: {},
-    create: {
-      iban: parsed.iban,
-      label: parsed.label,
-      currency: parsed.currency,
-    },
-  });
+  try {
+    const account = await prisma.account.upsert({
+      where: { iban: parsed.iban },
+      update: {},
+      create: {
+        iban: parsed.iban,
+        label: parsed.label,
+        currency: parsed.currency,
+      },
+    });
 
-  let imported = 0;
-  let skipped = 0;
+    // Skips only importHash conflicts; any other error fails the whole import
+    const { count: imported } = await prisma.transaction.createMany({
+      data: parsed.transactions.map((tx) => ({ ...tx, accountId: account.id })),
+      skipDuplicates: true,
+    });
 
-  for (const tx of parsed.transactions) {
-    try {
-      await prisma.transaction.create({
-        data: {
-          accountId: account.id,
-          accountingDate: tx.accountingDate,
-          valueDate: tx.valueDate,
-          description: tx.description,
-          merchant: tx.merchant,
-          merchantCountry: tx.merchantCountry,
-          accountNumber: tx.accountNumber,
-          transactionType: tx.transactionType,
-          reference: tx.reference,
-          debit: tx.debit,
-          credit: tx.credit,
-          category: tx.category,
-          transactionDate: tx.transactionDate,
-          transactionTime: tx.transactionTime,
-          importHash: tx.importHash,
-        },
-      });
-      imported++;
-    } catch {
-      // Unique constraint on importHash = duplicate
-      skipped++;
-    }
+    return Response.json({
+      imported,
+      skipped: parsed.transactions.length - imported,
+      invalidRows: parsed.invalidRows,
+      accountId: account.id,
+    });
+  } catch (err) {
+    console.error("/api/upload error:", err);
+    return Response.json({ error: "Could not save transactions. Nothing was imported." }, { status: 500 });
   }
-
-  return Response.json({ imported, skipped, accountId: account.id });
 }
