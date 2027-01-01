@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { monthOverMonth } from "@/lib/month-over-month";
+import { resolvePeriod, type DateRange } from "@/lib/period";
 
 export async function GET(request: NextRequest) {
   const session = await auth();
@@ -14,6 +15,27 @@ export async function GET(request: NextRequest) {
   if (accountId && accountId !== "all") where.accountId = accountId;
 
   try {
+    const span = await prisma.transaction.aggregate({
+      where,
+      _min: { accountingDate: true },
+      _max: { accountingDate: true },
+    });
+    const { accountingDate: first } = span._min;
+    const { accountingDate: last } = span._max;
+
+    // Everything below covers the chosen period; dataRange is the full span to choose from
+    let dataRange: DateRange | null = null;
+    let period: DateRange | null = null;
+    if (first && last) {
+      dataRange = { from: first.toISOString().slice(0, 10), to: last.toISOString().slice(0, 10) };
+      period = resolvePeriod(searchParams.get("period") ?? "all", dataRange, {
+        from: searchParams.get("from"),
+        to: searchParams.get("to"),
+      });
+      if (!period) return Response.json({ error: "Invalid period" }, { status: 400 });
+      where.accountingDate = { gte: new Date(period.from), lte: new Date(period.to) };
+    }
+
     const transactions = await prisma.transaction.findMany({
       where,
       orderBy: { accountingDate: "asc" },
@@ -129,6 +151,8 @@ export async function GET(request: NextRequest) {
       });
 
     return Response.json({
+      dataRange,
+      period,
       totalDebit: Math.round(totalDebit * 100) / 100,
       totalCredit: Math.round(totalCredit * 100) / 100,
       net: Math.round((totalCredit - totalDebit) * 100) / 100,

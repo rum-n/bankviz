@@ -10,12 +10,17 @@ import CountryChart from "@/components/dashboard/CountryChart";
 import KeyMetrics from "@/components/dashboard/KeyMetrics";
 import WeekdayChart from "@/components/dashboard/WeekdayChart";
 import AccountSwitcher from "@/components/AccountSwitcher";
+import PeriodSelector, { type PeriodChoice } from "@/components/PeriodSelector";
+import { formatDate } from "@/lib/format";
+import type { DateRange } from "@/lib/period";
 import { Button } from "@/components/ui/button";
 import type { MonthOverMonth } from "@/lib/month-over-month";
 import Link from "next/link";
 import { Upload } from "lucide-react";
 
 interface Stats {
+  dataRange: DateRange | null;
+  period: DateRange | null;
   totalDebit: number;
   totalCredit: number;
   net: number;
@@ -41,11 +46,23 @@ interface Account {
 export default function DashboardPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [selectedAccount, setSelectedAccount] = useState("all");
+  const [choice, setChoice] = useState<PeriodChoice>({ period: "all", from: "", to: "" });
+  const [dataRange, setDataRange] = useState<DateRange | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ key: string; stats: Stats | null } | null>(null);
 
-  const requestKey = `${selectedAccount}:${attempt}`;
-  const loading = result?.key !== requestKey;
+  const params = new URLSearchParams({ period: choice.period });
+  if (selectedAccount !== "all") params.set("accountId", selectedAccount);
+  if (choice.period === "custom") {
+    if (choice.from) params.set("from", choice.from);
+    if (choice.to) params.set("to", choice.to);
+  }
+  const query = params.toString();
+  // The selector explains this one; keep showing the last valid period meanwhile
+  const invalidDates = choice.period === "custom" && !!choice.from && !!choice.to && choice.from > choice.to;
+
+  const requestKey = `${query}:${attempt}`;
+  const loading = !invalidDates && result?.key !== requestKey;
   const stats = result?.stats ?? null;
 
   useEffect(() => {
@@ -56,27 +73,36 @@ export default function DashboardPage() {
   }, []);
 
   useEffect(() => {
+    if (invalidDates) return;
     const controller = new AbortController();
-    const params = selectedAccount !== "all" ? `?accountId=${selectedAccount}` : "";
-    fetch(`/api/stats${params}`, { signal: controller.signal })
+    fetch(`/api/stats?${query}`, { signal: controller.signal })
       .then((r) => r.ok ? r.json() : null)
       .catch(() => null)
       .then((data) => {
-        if (!controller.signal.aborted) setResult({ key: requestKey, stats: data });
+        if (controller.signal.aborted) return;
+        setResult({ key: requestKey, stats: data });
+        if (data) setDataRange(data.dataRange);
       });
     return () => controller.abort();
-  }, [selectedAccount, requestKey]);
+  }, [query, requestKey, invalidDates]);
 
-  const isEmpty = !loading && stats && stats.totalDebit === 0 && stats.totalCredit === 0;
+  const isEmpty = stats && stats.totalDebit === 0 && stats.totalCredit === 0;
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-xl font-semibold">Overview</h1>
-          <p className="text-xs text-muted-foreground mt-0.5">Your financial summary</p>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {stats?.period
+              ? `${formatDate(stats.period.from)} – ${formatDate(stats.period.to)}`
+              : "Your financial summary"}
+          </p>
         </div>
-        <AccountSwitcher accounts={accounts} value={selectedAccount} onChange={(v) => setSelectedAccount(v ?? "all")} />
+        <div className="flex items-center flex-wrap gap-2">
+          <PeriodSelector value={choice} dataRange={dataRange} onChange={setChoice} />
+          <AccountSwitcher accounts={accounts} value={selectedAccount} onChange={(v) => setSelectedAccount(v ?? "all")} />
+        </div>
       </div>
 
       {!loading && !stats && (
@@ -86,7 +112,11 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {isEmpty && (
+      {isEmpty && stats.dataRange && (
+        <p className="text-center py-20 text-muted-foreground">No income or spending in this period.</p>
+      )}
+
+      {isEmpty && !stats.dataRange && (
         <div className="text-center py-20 space-y-4">
           <p className="text-muted-foreground">No transactions yet.</p>
           <Link href="/upload">

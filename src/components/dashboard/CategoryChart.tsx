@@ -17,7 +17,10 @@ interface Props {
 
 export default function CategoryChart({ data, byMonth }: Props) {
   const months = Object.keys(byMonth).sort((a, b) => b.localeCompare(a));
-  const [selectedMonth, setSelectedMonth] = useState("all");
+  const [chosenMonth, setSelectedMonth] = useState("all");
+  // The chosen month can drop out when the dashboard period or account changes
+  const selectedMonth = byMonth[chosenMonth] ? chosenMonth : "all";
+  const items = [{ value: "all", label: "All months" }, ...months.map((m) => ({ value: m, label: formatMonth(m) }))];
 
   const active = selectedMonth === "all" ? data : (byMonth[selectedMonth] ?? []);
   const total = active.reduce((s, d) => s + d.value, 0);
@@ -27,14 +30,13 @@ export default function CategoryChart({ data, byMonth }: Props) {
       <CardHeader className="pb-2">
         <div className="flex items-center justify-between gap-2">
           <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">Spending by Category</CardTitle>
-          <Select value={selectedMonth} onValueChange={(v) => setSelectedMonth(v ?? "all")}>
+          <Select items={items} value={selectedMonth} onValueChange={(v) => setSelectedMonth(v ?? "all")}>
             <SelectTrigger className="h-7 text-xs w-32">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All time</SelectItem>
-              {months.map((m) => (
-                <SelectItem key={m} value={m}>{formatMonth(m)}</SelectItem>
+              {items.map((i) => (
+                <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>
               ))}
             </SelectContent>
           </Select>
